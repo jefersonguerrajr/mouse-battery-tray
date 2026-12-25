@@ -1,0 +1,26 @@
+[package]
+name = "scyrox-tray"
+version = "0.1.0"
+edition = "2024"
+description = "Bateria do mouse Scyrox na bandeja do Windows"
+
+[dependencies]
+tray-icon = "0.28.0"
+hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
+winreg = "0.56.0"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+embed-resource = "3.0.12"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

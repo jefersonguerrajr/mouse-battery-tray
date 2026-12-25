@@ -1,0 +1,21 @@
+# Saída de build do Cargo
+/target/
+
+# Backups do rustfmt
+**/*.rs.bk
+
+# Editores / IDEs
+.vscode/
+.idea/
+*.swp
+*~
+
+# Sistema operacional
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Logs
+*.log
+
+# Cargo.lock não é ignorado: o projeto gera um executável, então deve ser versionado.
