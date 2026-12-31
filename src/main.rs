@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fs, ptr, thread};
 
@@ -21,7 +21,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 /// Nome no registro e das pastas em `%LOCALAPPDATA%`.
 const APP: &str = "ScyroxBattery";
-const POLL_ACTIVE: Duration = Duration::from_secs(60);
+const POLL_ACTIVE: Duration = Duration::from_secs(60 * 60);
 const POLL_IDLE: Duration = Duration::from_secs(10);
 const TICK_MS: u32 = 1000;
 
@@ -33,17 +33,25 @@ fn main() {
 
     let autostart_item =
         CheckMenuItem::new("Iniciar com o Windows", true, autostart::is_enabled(APP), None);
+    let check_item = MenuItem::new("Verificar", true, None);
     let quit_item = MenuItem::new("Sair", true, None);
     let menu = Menu::new();
-    menu.append_items(&[&autostart_item, &PredefinedMenuItem::separator(), &quit_item])
-        .expect("não foi possível montar o menu");
+    menu.append_items(&[
+        &check_item,
+        &autostart_item,
+        &PredefinedMenuItem::separator(),
+        &quit_item,
+    ])
+    .expect("não foi possível montar o menu");
     let tray = build_tray(&menu);
 
     let (sender, receiver) = mpsc::channel();
+    // Pedidos de verificação manual, do menu para a thread de leitura.
+    let (check_sender, check_receiver) = mpsc::channel();
     match env::var("SCYROX_SIMULAR").ok().and_then(|v| Status::simulated(&v)) {
         Some(status) => sender.send(status).expect("canal fechado"),
         None => {
-            thread::spawn(move || poll(sender));
+            thread::spawn(move || poll(sender, check_receiver));
         }
     }
 
@@ -59,6 +67,9 @@ fn main() {
             while let Ok(event) = MenuEvent::receiver().try_recv() {
                 if event.id == *quit_item.id() {
                     PostQuitMessage(0);
+                } else if event.id == *check_item.id() {
+                    // Na simulação não há thread de leitura, e o pedido é ignorado.
+                    let _ = check_sender.send(());
                 } else if event.id == *autostart_item.id() {
                     // O item já alternou a marca ao ser clicado.
                     set_autostart(autostart_item.is_checked());
@@ -148,7 +159,7 @@ fn save(path: &Path, smoother: &Smoother) {
 }
 
 /// Lê o mouse em uma thread própria, para que o HID nunca trave o menu.
-fn poll(sender: Sender<Status>) {
+fn poll(sender: Sender<Status>, check: Receiver<()>) {
     let state_file = local_dir(&[APP, "state.txt"]);
     let mut smoother = state_file.as_deref().and_then(load).unwrap_or_default();
     let mut api = loop {
@@ -178,7 +189,14 @@ fn poll(sender: Sender<Status>) {
         if sender.send(status).is_err() {
             return;
         }
-        thread::sleep(wait);
+        // Espera o próximo horário ou um pedido do menu. Após a leitura, a
+        // contagem recomeça conforme o resultado (1 hora ou 10 segundos).
+        match check.recv_timeout(wait) {
+            // Cliques repetidos valem por uma única leitura.
+            Ok(()) => while check.try_recv().is_ok() {},
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
     }
 }
 

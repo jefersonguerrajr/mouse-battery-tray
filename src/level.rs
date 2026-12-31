@@ -10,7 +10,7 @@ const TABLE: [u16; 21] = [
 /// Descarregando ou carregando, o valor exibido anda no máximo 1% neste intervalo.
 const SECONDS_PER_STEP: u64 = 10;
 /// Passado este tempo sem leitura, o valor anterior é descartado.
-const STALE_AFTER: u64 = 30 * 60;
+const STALE_AFTER: u64 = 2 * 60 * 60;
 /// Ao informar este nível pela primeira vez, a exibição é fixada nele.
 const LOW_LEVEL: u8 = 15;
 /// A tensão medida durante a carga é mais alta que a real.
