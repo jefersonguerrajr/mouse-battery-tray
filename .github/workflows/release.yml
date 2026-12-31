@@ -1,0 +1,63 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Versão a partir da tag
+        shell: pwsh
+        run: |
+          $versao = $env:GITHUB_REF_NAME -replace '^v', ''
+          if ($versao -notmatch '^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$') {
+            throw "A tag deve ter o formato v1.2.3, e não $env:GITHUB_REF_NAME."
+          }
+          "VERSAO=$versao" >> $env:GITHUB_ENV
+
+      - name: Testar
+        run: cargo test --locked
+
+      - name: Compilar
+        run: cargo build --release --locked
+
+      - name: Instalar o Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Gerar o instalador
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSAO" instalador.iss
+          if ($LASTEXITCODE) { throw 'O Inno Setup falhou.' }
+
+      - name: Reunir os artefatos
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target\release\scyrox-tray.exe "dist\scyrox-tray-$env:VERSAO-x64.exe"
+          Copy-Item target\instalador\*.exe dist
+          Get-ChildItem dist -File | ForEach-Object {
+            "$((Get-FileHash $_.FullName).Hash.ToLower())  $($_.Name)"
+          } | Set-Content dist\SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: scyrox-tray-${{ env.VERSAO }}
+          path: dist/
+          if-no-files-found: error
+
+      - name: Publicar a release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $arquivos = (Get-ChildItem dist -File).FullName
+          gh release create $env:GITHUB_REF_NAME $arquivos --title $env:GITHUB_REF_NAME --generate-notes --verify-tag
+          if ($LASTEXITCODE) { throw 'A publicação da release falhou.' }
